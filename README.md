@@ -1,119 +1,55 @@
-﻿# Sistema Bancário - Challenge 2
+# Banking REST API
 
-API RESTful desenvolvida em Java com Spring Boot que permite gerenciar contas, realizar transações e consultar histórico através de endpoints HTTP.
+Second part of a Java challenge. The [first one](https://github.com/MiltonBueno/Challenge_1_Banco) was a banking system that ran in the terminal. Here I dropped the menu and the CSV export and turned it into a REST API with Spring Boot, JPA and an in-memory H2 database.
 
-Para mais detalhes sobre as decisões técnicas e arquiteturais do projeto, consulte o arquivo [Decisoes_Tecnicas_e_Arquiteturais.md](docs/Decisoes_Tecnicas_e_Arquiteturais.md).
+It has clients, agencies, accounts (checking, savings and business) and transactions. You can deposit, withdraw, transfer and change an account's credit limit.
 
-Os diagramas de classes e sequência estão disponíveis ao final deste documento.
+## Running
 
-Como Executar:
-
-**Opção 1: Acessar Deploy na AWS (Recomendado)**
-
-A aplicação está rodando na nuvem AWS Elastic Beanstalk e pode ser testada diretamente pelo navegador sem necessidade de instalação local.
-
-- **Documentação Interativa (Swagger):**
-  [http://challenge2-banksystem-env.eba-mdekifph.sa-east-1.elasticbeanstalk.com/swagger-ui.html](http://challenge2-banksystem-env.eba-mdekifph.sa-east-1.elasticbeanstalk.com/swagger-ui.html)
-
-- **Endpoint de Exemplo:**
-  `/clients` (Lista os clientes pré-carregados)
-
-**Opção 2: Executar Localmente**
-
-Clone ou baixe este repositório para o seu computador.
-Em seguida, abra o terminal (CMD, PowerShell ou outro) e navegue até o diretório raiz do projeto `Challenge_2`.
-
-Execute o programa com o comando Maven:
+Java 21 is required.
 
 ```bash
-./mvnw spring-boot:run
+sh mvnw spring-boot:run
 ```
-(No Windows, utilize `.\mvnw.cmd spring-boot:run`)
 
-**Como Usar (Localmente):**
+On Windows, use `.\mvnw.cmd spring-boot:run`.
 
-**1 - Documentação Interativa (Swagger)**
+Then open http://localhost:8080/swagger-ui.html. The app starts with two accounts, `0001` (Alice, checking) and `0002` (Bob, business), so you can try a transfer right away:
 
-Após a inicialização, a documentação completa dos endpoints está disponível em:
+```bash
+curl -X POST http://localhost:8080/accounts/0001/transfer \
+  -H "Content-Type: application/json" \
+  -d '{"targetAccountNumber":"0002","amount":50}'
+```
 
-http://localhost:8080/swagger-ui.html
+The H2 console is at http://localhost:8080/h2-console (`jdbc:h2:mem:testdb`, user `sa`, no password).
 
-Através desta interface é possível testar todas as operações listadas abaixo.
+## Rules
 
-**2 - Banco de Dados (H2)**
+- Between 8 PM and 6 AM a transfer can't go above R$ 1,000.
+- Withdrawals and transfers can use the balance plus the credit limit. Checking accounts start with a limit of R$ 1,000, business accounts with R$ 50,000 and savings with zero.
+- Business accounts pay 0.75% on every deposit, withdrawal and transfer they make.
+- An account that already has transactions can't be deleted.
 
-O banco de dados em memória pode ser acessado em:
-http://localhost:8080/h2-console
+## Some decisions
 
-- JDBC URL: `jdbc:h2:mem:testdb`
-- User: `sa`
-- Password: (vazio)
+In the first version, `Account` had a list with all its transactions. With JPA that got complicated, because a transaction points to two accounts (source and target) and a `@OneToMany` can only be mapped by one of them. I removed the list and now look the transactions up by account when I need them.
 
-**3 - Operações Disponíveis**
+Transactions can only be read or deleted through the API. They are created by the system when a deposit, withdrawal or transfer happens.
 
-Clientes (Clients):
-- Listar todos os clientes
-- Buscar cliente por ID
-- Cadastrar novo cliente
-- Remover cliente
+The challenge suggested SpringFox for the docs, but it was discontinued and doesn't work with Spring Boot 3, so I used springdoc-openapi.
 
-Agências (Agencies):
-- Listar todas as agências
-- Buscar agência por número
-- Cadastrar nova agência
-- Remover agência
+The three account types share one table (`SINGLE_TABLE`), which is enough for this amount of data.
 
-Contas (Accounts):
-- Listar todas as contas
-- Buscar conta por número
-- Criar nova conta (Corrente, Poupança ou Empresarial)
-- Realizar Depósito
-- Realizar Saque
-- Realizar Transferência
-- Alterar limite de crédito
-- Remover conta
+There are more notes, in Portuguese, in [docs](docs/Decisoes_Tecnicas_e_Arquiteturais.md). I also deployed the API to AWS Elastic Beanstalk, on the free tier.
 
-Transações (Transactions):
-- Listar todas as transações
-- Buscar transação por ID
-- Buscar transações por conta
-- Remover transação
+There is no login, and the client password is saved as plain text, so don't use this as a base for anything real.
 
-**Regras Importantes:**
-
-Tipos de Conta:
-- Conta Corrente: Limite inicial de R$ 1.000,00
-- Conta Poupança: Limite inicial zero, rendimento de 0,5% ao aplicar juros
-- Conta Empresarial: Limite inicial de R$ 50.000,00, taxa de 0,75% sobre o valor em todas as transações (adicionada em saques/transferências, deduzida em depósitos)
-
-Restrições:
-- Transferências noturnas (entre 20h e 06h) são limitadas a R$ 1.000,00
-- Saques e transferências validam saldo + limite disponível
-
-**Dados de Exemplo**
-
-O sistema é inicializado automaticamente com os seguintes dados:
-
-Clientes:
-- Alice (senha: 123)
-- Bob (senha: 123)
-
-Contas:
-- Conta 0001 (Alice) - Agência 001 - Conta Corrente - Saldo inicial: R$ 1.000,00
-- Conta 0002 (Bob) - Agência 002 - Conta Empresarial - Saldo inicial: R$ 5.000,00
-
-Transações pré-carregadas:
-- Depósito de R$ 500,00 na conta de Alice
-- Saque de R$ 200,00 da conta de Alice
-- Transferência de R$ 150,00 de Alice para Bob
-
-**Diagrama de sequência**
-
-O diagrama de sequência ilustra o fluxo de uma operação de transferência via API.
+## Transfer, step by step
 
 ```mermaid
 sequenceDiagram
-    actor User as Usuário (API Client)
+    actor User as API client
     participant AR as AccountResource
     participant AS as AccountService
     participant RepA as AccountRepository
@@ -174,9 +110,8 @@ sequenceDiagram
     AR-->>User: 200 OK
 ```
 
-**Diagrama de classes**
-
-O diagrama de classes apresenta a estrutura da API REST, incluindo Resources, Services, Repositories e Entidades.
+<details>
+<summary>Class diagram</summary>
 
 ```mermaid
 classDiagram
@@ -328,3 +263,5 @@ classDiagram
     Transaction "*" --> "0..1" Account : sourceAccount
     Transaction "*" --> "0..1" Account : targetAccount
 ```
+
+</details>
